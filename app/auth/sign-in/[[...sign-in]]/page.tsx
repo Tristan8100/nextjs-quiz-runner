@@ -1,50 +1,49 @@
-
 "use client";
 
 import { SignIn, useAuth } from "@clerk/nextjs";
+import { useMutation } from "@tanstack/react-query";
 import { Suspense, useEffect, useRef } from "react";
+import { apiRequest } from "@/lib/axios";
+
+interface GameTokenResponse {
+  accessToken: string;
+  expiresInSeconds: number;
+}
 
 function SignInContent() {
   const { isSignedIn, getToken } = useAuth();
   const requested = useRef(false);
 
+  const { mutate: requestGameToken } = useMutation({
+    mutationKey: ["game-token"],
+    mutationFn: async () => {
+      const clerkToken = await getToken();
+
+      if (!clerkToken) {
+        throw new Error("Clerk token unavailable");
+      }
+
+      return apiRequest<GameTokenResponse>("/api/game-token", {
+        method: "POST",
+        token: clerkToken,
+      });
+    },
+    onSuccess: (data) => {
+      console.log("Access Token:", data.accessToken);
+      console.log("Expires In:", data.expiresInSeconds);
+    },
+    onError: (error) => {
+      requested.current = false;
+      console.error("Game authentication failed:", error);
+    },
+  });
+
   useEffect(() => {
     if (!isSignedIn || requested.current) return;
 
     requested.current = true;
-
-    async function getGameToken() {
-      try {
-        const clerkToken = await getToken();
-
-        if (!clerkToken) {
-          throw new Error("Clerk token unavailable");
-        }
-
-        const response = await fetch("/api/game-token", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${clerkToken}`,
-          },
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(data.message || "Token request failed");
-        }
-
-        console.log("Access Token:", data.accessToken);
-        console.log("Expires In:", data.expiresInSeconds);
-
-      } catch (error) {
-        requested.current = false;
-        console.error("Game authentication failed:", error);
-      }
-    }
-
-    getGameToken();
-  }, [isSignedIn, getToken]);
+    requestGameToken();
+  }, [isSignedIn, requestGameToken]);
 
   return (
     <div className="flex w-full flex-col items-center">
